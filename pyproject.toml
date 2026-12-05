@@ -77,7 +77,7 @@ packages = [ "nmrtrain" ]
 required-version = ">=0.8.4"
 
 [tool.uv.sources]
-rakiura = { git = "https://github.com/Rakiura-Inc/rakiura-py", branch = "main" }
+rakiura = { git = "https://github.com/Rakiura-Inc/rakiura-py", branch = "feat/notebook-hand-in" }
 
 [tool.codespell]
 # "ser" is the notebooks' name for a time series of spectra; "Suplementary" is spelled so in the
