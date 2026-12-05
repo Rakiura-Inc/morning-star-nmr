@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import io
 import json
 import os
 import shutil
@@ -117,6 +118,52 @@ def pkg_commit() -> str:
     return f"v{__version__}"
 
 
+HANDED_IN = "Your notebook, answers and plots are on the step. Now open the step on Rakiura and press Hand in."
+HANDED_IN_NO_PLOTS = "Your notebook and answers are on the step. Now open the step on Rakiura and press Hand in."
+NOT_HANDED_IN = "Nothing was handed in yet. Run this cell again and connect to Rakiura, then press Hand in on the step."
+NOTEBOOK_NOT_SENT_COLAB = (
+    "Your notebook did not reach the step. Run this cell again. If it still does not, download the notebook "
+    "(File > Download > Download .ipynb), attach it on the step, and press Hand in."
+)
+NOTEBOOK_NOT_SENT = (
+    "Your notebook did not reach the step. Save the notebook and run this cell again. If it still does not, "
+    "attach the saved .ipynb file on the step and press Hand in."
+)
+
+
+def _answer_rows(value, label: str = "") -> list[tuple[str, str]]:
+    """(question, answer) rows for the answers table: nested answers flattened, labels joined by a space."""
+    if isinstance(value, dict):
+        rows = []
+        for key, inner in value.items():
+            rows.extend(_answer_rows(inner, f"{label} {key}".strip()))
+        return rows
+    return [(label, _table_cell(value))]
+
+
+def answers_table(verdict: dict) -> str:
+    """The verdict as a two-column Markdown table, the "<part> results.md" the step shows inline."""
+    lines = ["| Question | Your answer |", "|---|---|"]
+    for question, answer in _answer_rows(verdict):
+        lines.append(f"| {question.replace('|', '/')} | {answer} |")
+    return "\n".join(lines)
+
+
+def _write_backup(part: str, record: dict, figures: dict) -> list[Path]:
+    """Write one part's figures (PNG) and verdict.json into handin/<part>/, a backup on this computer."""
+    out = Path(portal.state.handin_dir, part)
+    out.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for stem, fig in figures.items():
+        path = out / f"{stem}.png"
+        fig.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
+        saved.append(path)
+    path = out / "verdict.json"
+    path.write_text(json.dumps(record, indent=2, default=str))
+    saved.append(path)
+    return saved
+
+
 def handin(  # noqa: PLR0913 (one argument for each thing a hand-in holds)
     part: str,
     *,
@@ -127,19 +174,16 @@ def handin(  # noqa: PLR0913 (one argument for each thing a hand-in holds)
     traps: int = 0,
     processing: str = "pdata",
 ) -> None:
-    """Save the figures (PNG) and the verdict (JSON) in handin/, then tick the part on Rakiura.
+    """Hand in one part: put this notebook, your answers and your figures on the part's step.
 
     figures: {"file_stem": fig}. numbers: at most 20 single values for the step.
-    Nothing is submitted: run nt.portal.submit() yourself when you are ready. Returns None, so a
-    cell can end with it; the printed list says what was saved, and verdict.json holds it all.
+    Not connected yet, it connects first (the one-click sign-in of the Connect cell). Live, it ticks
+    the part with its figures, stages the answers as "<part> results.md" (a table) and
+    "<part> verdict.json", and hands in the notebook itself with rakiura.hand_in. Offline outside
+    Colab, it writes a backup into handin/<part>/. Nothing is sent for review: the member presses
+    Hand in on the step (or runs nt.portal.submit()). Returns None, so a cell can end with it.
     """
-    out = Path(portal.state.handin_dir, part)
-    out.mkdir(parents=True, exist_ok=True)
-    saved = []
-    for stem, fig in (figures or {}).items():
-        path = out / f"{stem}.png"
-        fig.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
-        saved.append(path)
+    figures = figures or {}
     record = {
         "part": part,
         "saved_at": _now(),
@@ -150,23 +194,28 @@ def handin(  # noqa: PLR0913 (one argument for each thing a hand-in holds)
         "pkg": f"nmrtrain {__version__} @ {pkg_commit()}",
         "ppm_scale": "instrument (not re-referenced to the acid peak)",
     }
-    path = out / "verdict.json"
-    path.write_text(json.dumps(record, indent=2, default=str))
-    saved.append(path)
     nums = {"traps_flagged": traps, "pkg_commit": pkg_commit(), "processing": processing}
     if question:
         nums["predicted_before_reveal"] = bool(record["predicted_before_reveal"])
     nums.update(numbers or {})
-    portal.done(part, figures=list((figures or {}).values()), numbers=dict(list(nums.items())[: portal.MAX_NUMBERS]))
+    if portal.state.mode != "live":
+        portal.connect(portal.state.notebook or "notebook.ipynb", sign_in=True)
+    portal.done(part, figures=list(figures.values()), numbers=dict(list(nums.items())[: portal.MAX_NUMBERS]))
+    portal.stage_file(answers_table(record["verdict"]), f"{part} results.md", part=part)
     portal.stage_file(json.dumps(record, indent=1, default=str), f"{part} verdict.json", part=part)
-    print("Saved for your hand-in:")
-    for p in saved:
-        print(f"   {os.path.relpath(p)}")
-    if portal.state.mode == "offline":
-        print(
-            "Offline mode: attach these files on your step page. "
-            "When you are connected to Rakiura, they are added for you."
-        )
+    colab = portal.in_colab()
+    if portal.state.mode == "live":
+        if portal.hand_in(part):
+            print(HANDED_IN if figures else HANDED_IN_NO_PLOTS)
+        else:
+            print(NOTEBOOK_NOT_SENT_COLAB if colab else NOTEBOOK_NOT_SENT)
+        return
+    if not colab:  # in Colab the folder would only look like something to hand in
+        saved = _write_backup(part, record, figures)
+        print("A backup of your answers and figures, on this computer. It is not the hand-in:")
+        for path in saved:
+            print(f"   {os.path.relpath(path)}")
+    print(NOT_HANDED_IN)
 
 
 def fill(value, default, name: str):
@@ -230,15 +279,24 @@ def replication_row(
 
 
 def save_rows(rows: list[dict], part: str, name: str = "replication_rows.csv") -> None:
-    """Save shared-results-table rows as a CSV in the part's hand-in folder, and print its path."""
+    """Add shared-results-table rows to the part's step as a CSV. Offline outside Colab, keep a backup copy."""
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=REPLICATION_COLUMNS)
+    writer.writeheader()
+    writer.writerows(rows)
+    text = buffer.getvalue()
+    if portal.state.mode == "live":
+        if portal.stage_file(text, f"{part} {name}", mime="text/csv", part=part):
+            print(f"Your rows for the shared results table are on the step too ({name}).")
+        return
+    portal.stage_file(text, f"{part} {name}", mime="text/csv", part=part)  # the offline log
+    if portal.in_colab():
+        return
     out = Path(portal.state.handin_dir, part)
     out.mkdir(parents=True, exist_ok=True)
     path = out / name
-    with path.open("w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=REPLICATION_COLUMNS)
-        writer.writeheader()
-        writer.writerows(rows)
-    print(f"   {os.path.relpath(path)}")
+    path.write_text(text, newline="")
+    print(f"   {os.path.relpath(path)} (backup)")
 
 
 # ---------------------------------------------------------------------------------------------

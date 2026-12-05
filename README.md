@@ -37,7 +37,7 @@ Each notebook has:
 * the verdict recorded one field at a time, next to the plot that answers it, then shown as one
   table before the hand-in (with a filled example row)
 * trap checks next to the cells they apply to
-* a hand-in cell that saves the figures and a `verdict.json` and ticks the step on Rakiura
+* a hand-in cell that puts the notebook itself, the figures and the answers on the step on Rakiura
 
 Cells carry tags (`context`, `setup`, `worked`, `predict`, `do`,
 `reveal`, `check`, `handin`, `extra`); committed notebooks carry no outputs.
@@ -104,8 +104,9 @@ Rakiura helper (about 30 s):
 
 Pin `nmrtrain` to a release commit with `scripts/set_repo.py OWNER/NAME --pin <sha>`. A member
 connects by running the Connect to Rakiura cell under the setup cell and clicking Allow on the link
-it prints, again in each new Colab session (or adds a `RAKIURA_KEY` secret in Colab's Secrets panel). Not connected, the notebook runs in offline
-mode and members attach the files from `handin/` on the step page.
+it prints, again in each new Colab session (or adds a `RAKIURA_KEY` secret in Colab's Secrets panel). A hand-in
+cell that runs before the member connects asks them to connect first. Offline outside Colab, it keeps a backup
+in `handin/` on the computer.
 
 ## Connecting to Rakiura
 
@@ -117,7 +118,7 @@ mode and members attach the files from `handin/` on the step page.
 | `nt.portal.connect(NOTEBOOK)` | `rakiura.start(notebook=..., repo=...)`: opens a run with the notebook path, repository, commit and where it runs; prints "Connected to Rakiura as <name>." | prints "Not connected to Rakiura. ..." |
 | `nt.portal.connect(NOTEBOOK, sign_in=True)` | the Connect cell: the same, and signs in with one click if no key is saved (prints a link) | as above |
 | `nt.portal.done(part, figures, numbers)` | `rakiura.done(...)`: ticks the checklist item linked to that part, stages figures and up to 20 numbers | logs to `handin/rakiura_progress.json` |
-| `nt.record.handin(part, ...)` | the above, plus `rakiura.stage_text(verdict.json, step=...)` when a step id is set | saves PNGs and `verdict.json` in `handin/<part>/` |
+| `nt.record.handin(part, ...)` | connects first if needed; the above, plus the answers as `<part> results.md` (a table) and `<part> verdict.json` on the part's step, and `rakiura.hand_in(part)`, which puts the notebook itself, outputs included, on the step | outside Colab, a backup of the PNGs and `verdict.json` in `handin/<part>/` |
 | `nt.portal.submit()` | `rakiura.submit()`: sends the step for review; never automatic | says nothing was sent |
 
 Live mode starts on its own when the helper is installed and a key is available without a click
