@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- The hand-in cell hands in the notebook itself. `nt.record.handin` connects first if the notebook
+  is not connected, stages the answers as `<part> results.md` (a table the step shows inline) beside
+  `verdict.json`, and calls `rakiura.hand_in(part)` (rakiura 0.4.0) so the notebook, outputs
+  included, lands on the step. `save_rows` stages the shared-table rows as CSV. The cell no longer
+  lists files to hand in; offline outside Colab it keeps a backup in `handin/` and says it is not
+  the hand-in. The SAVE YOUR HAND-IN and Connect boxes say: run the cell, then press Hand in on the
+  step; a fork and Save a copy in GitHub are optional. Cell ids are unchanged.
+- Open in Codespaces: `.devcontainer/devcontainer.json` (Python 3.13, uv, the Python and Jupyter
+  extensions) and a workflow that builds it.
 - Readiness audit fixes: one match-rule sentence (the glossary's) in notebooks 01, 02 and 03; the
   RES-102 brief's "side chain changed" sentence in notebook 01 Part 1; notebook 01 Part 2 downloads
   Ala-Ala's five spectra (about 2.5 MB); every hand-in box says how to download the files from

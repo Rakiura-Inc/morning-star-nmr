@@ -1,0 +1,20 @@
+// GitHub Codespaces (and VS Code dev containers): the notebooks open in VS Code with Jupyter, ready to run.
+// Python 3.13, the version this repository's notebooks run on (.python-version). `uv sync` installs nmrtrain
+// from this checkout and the Rakiura helper, as the notebooks' setup cells do in Colab.
+{
+  "name": "morning-star-nmr",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.13-bookworm",
+  "containerEnv": {
+    // The uv cache and the project sit on different disks in a codespace, so uv copies instead of linking.
+    "UV_LINK_MODE": "copy"
+  },
+  "postCreateCommand": "pipx install uv==0.13.7 && uv sync",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "ms-toolsai.jupyter"],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}

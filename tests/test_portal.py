@@ -181,11 +181,11 @@ def test_every_notebook_has_the_connect_cell_after_setup(path):
     cells = json.loads(path.read_text())["cells"]
     box, code = "".join(cells[2]["source"]), "".join(cells[3]["source"])
     assert "nt.portal.connect(NOTEBOOK)" in "".join(cells[1]["source"])  # the setup cell never waits
-    assert box.startswith("> **CONNECT TO RAKIURA (optional, recommended)**")
+    assert box.startswith("> **CONNECT TO RAKIURA (recommended)**")
     for part in (
         "**What it does:**",
         "**How:**",
-        "**Skipping it is fine:**",
+        "**If you skip it:**",
         "Allow",
         "RAKIURA_KEY",
         "once per session",
@@ -264,6 +264,12 @@ class Portal(BaseHTTPRequestHandler):
             })
         if self.path.endswith("/submit"):
             return self._reply({"ok": True, "deliverable": step, "attached": 3})
+        if self.path.endswith("/notebooks/presign"):
+            upload = "https://storage.example.test/upload"
+            return self._reply({"ok": True, "uploadUrl": upload, "headers": {}, "uploadToken": "token-1"})
+        if self.path.endswith("/notebooks/stage"):
+            message = "Your notebook is on ONB-102-D7, ready to hand in."
+            return self._reply({"ok": True, "message": message, "staged": {"title": "notebook"}})
         self._reply({"ok": False})
 
 
@@ -345,3 +351,26 @@ def test_a_figure_part_ticked_without_its_figure_says_so(capsys):
     assert capsys.readouterr().out.startswith("Progress saved, without the overlay")
     nt.portal.done("raw-overlay", figures=[_fig()])
     assert capsys.readouterr().out.startswith("Overlay saved")
+
+
+def test_live_hand_in_puts_the_notebook_itself_on_the_step(portal_server, monkeypatch, capsys):
+    if not callable(getattr(rakiura, "hand_in", None)):
+        pytest.skip("the installed Rakiura helper is older than 0.4.0 (no hand_in)")
+    from rakiura import _handin
+
+    notebook = json.dumps({"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}).encode()
+    uploads = []
+    monkeypatch.setattr(_handin, "_read_notebook", lambda: _handin.Notebook(notebook, "01.ipynb", saved_copy=False))
+    monkeypatch.setattr(_handin, "put_upload", lambda url, headers, data: uploads.append((url, data)) or 200)
+    assert nt.portal.connect("notebooks/01_capstone_ala_ala_vs_gly_gly.ipynb") == "live"
+    capsys.readouterr()
+    nt.record.handin("capstone-verdict", figures={"stack": _fig()}, verdict={"AA": {"call": "degrades"}})
+    presign = next(b for p, b, _ in Portal.received if p.endswith("/notebooks/presign"))
+    assert presign["part"] == "capstone-verdict" and presign["runId"] == "run-1"
+    assert uploads == [("https://storage.example.test/upload", notebook)]
+    stage = next(b for p, b, _ in Portal.received if p.endswith("/notebooks/stage"))
+    assert stage["uploadToken"] == "token-1"
+    printed = capsys.readouterr().out
+    assert "Your notebook is on ONB-102-D7, ready to hand in." in printed
+    assert nt.record.HANDED_IN in printed
+    assert not any(p.endswith("/submit") for p, _, _ in Portal.received)  # Hand in stays the member's
